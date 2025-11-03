@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Interactive Vocabulary Builder — One Page</title>
+  <style>
+    :root{--accent:#0b6efd;--muted:#6b7280;--card:#fff;--bg:#f3f4f6}
+    html,body{height:100%;margin:0;font-family:Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial}
+    body{background:var(--bg);display:flex;align-items:center;justify-content:center;padding:24px}
+    .container{width:100%;max-width:1100px}
+
+    /* Banner */
+    .banner{background:linear-gradient(90deg, rgba(11,110,253,0.95), rgba(10,70,200,0.95));color:#fff;border-radius:14px;padding:18px;display:flex;gap:16px;align-items:center;margin-bottom:18px}
+    .banner .avatar{width:84px;height:84px;border-radius:12px;background:linear-gradient(135deg, rgba(255,255,255,0.12), rgba(255,255,255,0.06));display:flex;align-items:center;justify-content:center;font-weight:700;font-size:20px}
+    .banner h1{margin:0;font-size:20px}
+    .banner p{margin:0;color:rgba(255,255,255,0.9);font-size:13px}
+
+    /* layout */
+    .grid{display:grid;grid-template-columns:360px 1fr;gap:18px}
+    .card{background:var(--card);border-radius:12px;padding:16px;box-shadow:0 6px 18px rgba(9,10,11,0.06)}
+    .card h2{margin:0 0 10px 0;font-size:16px}
+    .word-list{display:flex;flex-direction:column;gap:10px;max-height:520px;overflow:auto;padding-right:6px}
+    .word{background:#fff;border-radius:8px;padding:10px;display:flex;align-items:center;justify-content:space-between;border:1px solid #ececec;cursor:grab}
+    .word.dragging{opacity:0.6}
+
+    .controls{display:flex;gap:8px;margin-top:10px}
+    button{background:var(--accent);color:white;border:0;padding:8px 12px;border-radius:8px;cursor:pointer}
+    button.ghost{background:transparent;color:var(--accent);border:1px solid rgba(11,110,253,0.15)}
+
+    .workspace{display:flex;flex-direction:column;gap:14px}
+    .slot{background:#fbfdff;border-radius:10px;padding:12px;border:1px dashed #cbd5e1;min-height:64px;display:flex;flex-direction:column;gap:8px}
+    .slot .definition{color:var(--muted);font-size:14px}
+    .slot .placeholder{color:#9ca3af;font-size:13px}
+
+    .slot .answer{display:flex;gap:8px;align-items:center}
+    .answer input[type=text]{flex:1;padding:8px;border-radius:8px;border:1px solid #e6e6e6}
+    .chip{background:#eef2ff;border-radius:999px;padding:6px 8px;font-size:13px;border:1px solid rgba(11,110,253,0.08)}
+
+    .feedback{font-size:13px;margin-top:6px}
+    .correct{color:green}
+    .wrong{color:#d23}
+
+    footer{margin-top:14px;text-align:right;color:var(--muted);font-size:13px}
+
+    /* responsive */
+    @media (max-width:900px){.grid{grid-template-columns:1fr;}.banner{flex-direction:row;gap:12px}}
+  </style>
+</head>
+<body>
+  <main class="container">
+    <section class="banner" role="banner" aria-label="Successful person banner">
+      <div class="avatar" id="bannerAvatar">SP</div>
+      <div style="flex:1">
+        <h1 id="bannerTitle">Grow Your Vocabulary — Daily Practice</h1>
+        <p id="bannerSubtitle">A focused tool inspired by successful learners. Replace the avatar image and name to personalize.</p>
+      </div>
+      <div style="text-align:right">
+        <div style="font-size:12px;opacity:0.9">Session</div>
+        <div style="font-weight:700;font-size:18px" id="sessionWords">0 words</div>
+      </div>
+    </section>
+
+    <div class="grid">
+      <aside class="card" aria-label="Word bank">
+        <h2>Word Bank</h2>
+        <div class="word-list" id="wordList" aria-live="polite"></div>
+
+        <div class="controls">
+          <button id="shuffleBtn">Shuffle</button>
+          <button class="ghost" id="addWordBtn">+ Add word</button>
+          <button class="ghost" id="resetBtn">Reset</button>
+        </div>
+
+      </aside>
+
+      <section class="card workspace" aria-label="Workspace">
+        <h2>Practice Slots</h2>
+
+        <div id="slots" aria-describedby="slotsHelp">
+          <!-- slots will be generated here -->
+        </div>
+
+        <div id="slotsHelp" style="font-size:13px;color:var(--muted)">Drag a word from the word bank onto a slot, or type an answer. Click "Check" to evaluate.</div>
+
+        <div style="display:flex;gap:8px;margin-top:10px">
+          <button id="checkBtn">Check</button>
+          <button class="ghost" id="quizBtn">Quiz: Randomize</button>
+          <button class="ghost" id="exportBtn">Export</button>
+        </div>
+
+        <footer>
+          <span id="statusText">Ready.</span>
+        </footer>
+      </section>
+    </div>
+  </main>
+
+  <template id="wordTpl">
+    <div class="word" draggable="true">
+      <div class="label"></div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <button class="chip btnPronounce" title="Hear pronunciation">🔊</button>
+      </div>
+    </div>
+  </template>
+
+  <template id="slotTpl">
+    <div class="slot" data-index>
+      <div class="definition"></div>
+      <div class="answer">
+        <input type="text" placeholder="Type answer or drop a word here" aria-label="type answer" />
+        <div class="chip expected"></div>
+      </div>
+      <div class="feedback"></div>
+    </div>
+  </template>
+
+  <script>
+    /* ------------------ Sample data (replaceable) ------------------ */
+    const INITIAL_WORDS = [
+      {word: 'resilient', def: 'Able to recover quickly from difficulties; mentally tough.'},
+      {word: 'tenacious', def: 'Holding fast; persistent, stubborn in a good way.'},
+      {word: 'endeavor', def: 'A serious, determined effort toward a goal.'},
+      {word: 'meticulous', def: 'Showing great attention to detail; very careful and precise.'},
+      {word: 'audacious', def: 'Willing to take bold risks; daring.'},
+      {word: 'pragmatic', def: 'Dealing with things sensibly and realistically.'}
+    ];
+
+    /* ------------------ State management ------------------ */
+    const state = {
+      words: JSON.parse(localStorage.getItem('vocab_words')) || INITIAL_WORDS.slice(),
+      slotsCount: 4
+    };
+
+    const wordListEl = document.getElementById('wordList');
+    const slotsEl = document.getElementById('slots');
+    const sessionWordsEl = document.getElementById('sessionWords');
+    const statusText = document.getElementById('statusText');
+
+    function saveState(){ localStorage.setItem('vocab_words', JSON.stringify(state.words)); }
+
+    /* ------------------ Rendering ------------------ */
+    function renderWords(){
+      wordListEl.innerHTML = '';
+      state.words.forEach((w, i) => {
+        const node = document.getElementById('wordTpl').content.cloneNode(true);
+        const root = node.querySelector('.word');
+        root.dataset.index = i;
+        node.querySelector('.label').textContent = w.word;
+        node.querySelector('.btnPronounce').addEventListener('click', e => speak(w.word));
+
+        // drag handlers
+        root.addEventListener('dragstart', (ev)=>{
+          root.classList.add('dragging');
+          ev.dataTransfer.setData('text/plain', JSON.stringify({type:'word',index:i}));
+          ev.dataTransfer.effectAllowed = 'move';
+        });
+        root.addEventListener('dragend', ()=>root.classList.remove('dragging'));
+
+        // double-click to insert into first empty slot
+        root.addEventListener('dblclick', ()=>{
+          const firstEmpty = [...slotsEl.querySelectorAll('.slot')].find(s=> !s.dataset.assigned);
+          if(firstEmpty) assignWordToSlot(i, firstEmpty);
+        });
+
+        wordListEl.appendChild(node);
+      });
+      sessionWordsEl.textContent = state.words.length + ' words';
+    }
+
+    function renderSlots(){
+      slotsEl.innerHTML = '';
+      for(let i=0;i<state.slotsCount;i++){
+        const node = document.getElementById('slotTpl').content.cloneNode(true);
+        const slot = node.querySelector('.slot');
+        slot.dataset.index = i;
+        slot.querySelector('.definition').textContent = 'Definition will appear here.';
+        slot.querySelector('.expected').textContent = '';
+        const input = slot.querySelector('input');
+
+        // allow typing and dropping
+        input.addEventListener('input', ()=>{ slot.dataset.assigned = input.value.trim() ? 'typed' : ''; });
+
+        slot.addEventListener('dragover', ev=>{ ev.preventDefault(); ev.dataTransfer.dropEffect = 'move'; });
+        slot.addEventListener('drop', ev=>{
+          ev.preventDefault();
+          try{
+            const data = JSON.parse(ev.dataTransfer.getData('text/plain'));
+            if(data.type === 'word') assignWordToSlot(data.index, slot);
+          }catch(e){ console.warn('drop parse', e); }
+        });
+
+        slotsEl.appendChild(node);
+      }
+    }
+
+    function assignWordToSlot(wordIndex, slotEl){
+      const w = state.words[wordIndex];
+      if(!w) return;
+      slotEl.dataset.assigned = wordIndex;
+      slotEl.querySelector('.definition').textContent = w.def;
+      slotEl.querySelector('.expected').textContent = w.word;
+      slotEl.querySelector('input').value = w.word;
+      slotEl.querySelector('.feedback').textContent = '';
+      statusText.textContent = `Placed “${w.word}”.`;
+    }
+
+    /* ------------------ Actions ------------------ */
+    document.getElementById('shuffleBtn').addEventListener('click', ()=>{
+      state.words = shuffleArray(state.words);
+      renderWords(); saveState();
+    });
+
+    document.getElementById('addWordBtn').addEventListener('click', ()=>{
+      const word = prompt('New word (single word):');
+      if(!word) return;
+      const def = prompt('Definition for ' + word + ':') || 'No definition provided.';
+      state.words.push({word: word.trim(), def}); renderWords(); saveState();
+    });
+
+    document.getElementById('resetBtn').addEventListener('click', ()=>{
+      if(!confirm('Reset to default starter words?')) return;
+      state.words = INITIAL_WORDS.slice(); renderWords(); saveState();
+      statusText.textContent = 'Reset completed.';
+    });
+
+    document.getElementById('checkBtn').addEventListener('click', ()=>{
+      let correct = 0, total = 0;
+      [...slotsEl.querySelectorAll('.slot')].forEach(slot=>{
+        const expected = slot.querySelector('.expected').textContent.trim();
+        const answer = slot.querySelector('input').value.trim();
+        const fb = slot.querySelector('.feedback');
+        if(!expected && !answer){ fb.textContent = ''; return; }
+        total++;
+        if(!expected){ // if slot had no expected value, we try to match answer to any word
+          const found = state.words.find(w=> w.word.toLowerCase()===answer.toLowerCase());
+          if(found){ fb.textContent = 'Matched: ' + found.word; fb.className='feedback correct'; correct++; }
+          else { fb.textContent = 'No match found.'; fb.className='feedback wrong'; }
+        } else {
+          if(answer.toLowerCase() === expected.toLowerCase()){
+            fb.textContent = 'Correct!'; fb.className='feedback correct'; correct++;
+          } else {
+            fb.textContent = 'Incorrect. Expected: ' + expected; fb.className='feedback wrong';
+          }
+        }
+      });
+      statusText.textContent = `Checked — ${correct}/${total} correct`;
+    });
+
+    document.getElementById('quizBtn').addEventListener('click', ()=>{
+      // populate slots with random definitions and clear expected text to make typing required
+      const picks = sample(state.words, state.slotsCount);
+      [...slotsEl.querySelectorAll('.slot')].forEach((slot,i)=>{
+        const w = picks[i];
+        slot.dataset.assigned = '';
+        slot.querySelector('.definition').textContent = w ? w.def : '—';
+        slot.querySelector('.expected').textContent = '';
+        slot.querySelector('input').value = '';
+        slot.querySelector('.feedback').textContent = '';
+      });
+      statusText.textContent = 'Quiz started — type answers based on definitions.';
+    });
+
+    document.getElementById('exportBtn').addEventListener('click', ()=>{
+      const payload = {words: state.words, slots: state.slotsCount, time: new Date().toISOString()};
+      const blob = new Blob([JSON.stringify(payload, null, 2)], {type:'application/json'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = 'vocab-session.json'; a.click();
+      URL.revokeObjectURL(url);
+      statusText.textContent = 'Exported session JSON.';
+    });
+
+    /* ------------------ Utilities ------------------ */
+    function shuffleArray(arr){
+      const a = arr.slice(); for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } return a;
+    }
+    function sample(arr,n){ const a = shuffleArray(arr); return a.slice(0,n); }
+
+    function speak(text){
+      if(!('speechSynthesis' in window)) return alert('Speech not supported in this browser.');
+      const ut = new SpeechSynthesisUtterance(text);
+      ut.lang = 'en-US'; window.speechSynthesis.cancel(); window.speechSynthesis.speak(ut);
+    }
+
+    /* ------------------ Initialization ------------------ */
+    function init(){
+      renderWords(); renderSlots();
+
+      // allow changing slot count by double-clicking header
+      document.querySelector('.workspace h2').addEventListener('dblclick', ()=>{
+        const n = parseInt(prompt('How many practice slots?', state.slotsCount),10);
+        if(!Number.isNaN(n) && n>0 && n<=12){ state.slotsCount = n; renderSlots(); }
+      });
+
+      // small accessibility: allow dropping from keyboard by focusing word and pressing Enter to assign
+      document.addEventListener('keydown', (e)=>{
+        if(e.key==='Enter' && document.activeElement && document.activeElement.classList.contains('word')){
+          const idx = parseInt(document.activeElement.dataset.index,10);
+          const firstEmpty = [...slotsEl.querySelectorAll('.slot')].find(s=> !s.dataset.assigned);
+          if(firstEmpty) assignWordToSlot(idx, firstEmpty);
+        }
+      });
+
+      // Save periodically
+      setInterval(saveState, 4000);
+    }
+
+    init();
+
+    // expose for debugging
+    window.VocabBuilder = {state, renderWords, renderSlots, assignWordToSlot};
+  </script>
+</body>
+</html>
